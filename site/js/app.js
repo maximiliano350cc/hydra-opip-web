@@ -99,6 +99,7 @@ function vSemana() {
   const ds = Array.from({ length: 21 }, (_, i) => addD(base, i));
   return `<div class="days" id="days">${ds.map((d) => `<button data-dia="${d}" class="${d === f0 ? 'on' : ''} ${d === hoyIso() ? 'hoy' : ''}"><small>${DIAS[pd(d).getDay()]}</small><b>${d.slice(8)}</b></button>`).join('')}</div>
   <div class="card"><h2><span>${esc(DIAS[pd(f0).getDay()])} ${fmtD(f0)}</span></h2><p class="small muted" style="margin:0 0 4px">Tocá un turno para asignar OPIP, horas y buque.</p>
+    <button class="btn sm" id="sem-imp" style="display:block;margin:8px 0 2px">🖨 Imprimir semana</button>
     <div class="turno">☀ Día 07–19</div>${slotsDia(f0, 'D', true)}<div class="turno">☾ Noche 19–07</div>${slotsDia(f0, 'N', true)}</div>`;
 }
 function vHoras() {
@@ -371,7 +372,7 @@ function salir() { SESION = null; D = null; PC.S.db = null; S.q = S.qv = ''; S.d
 
 function pAjustes() {
   const n = pendientes();
-  const bg = sheet('Ajustes', `<p style="margin:0 0 4px"><b>${esc(SESION.nombre)}</b> · ${SESION.rol === 'admin' ? 'administrador' : 'usuario'}</p><p class="small muted" style="margin:0 0 14px">Carpeta: ${esc(CFG.carpeta)}<br>Este teléfono: ${esc(CFG.equipo)}<br>${n ? `${n} cambio(s) esperan que una PC los incorpore` : 'Sin cambios pendientes'}<br>Versión ${'1.0.0'}</p>
+  const bg = sheet('Ajustes', `<p style="margin:0 0 4px"><b>${esc(SESION.nombre)}</b> · ${SESION.rol === 'admin' ? 'administrador' : 'usuario'}</p><p class="small muted" style="margin:0 0 14px">Carpeta: ${esc(CFG.carpeta)}<br>Este teléfono: ${esc(CFG.equipo)}<br>${n ? `${n} cambio(s) esperan que una PC los incorpore` : 'Sin cambios pendientes'}<br>Versión ${'1.1.0'}</p>
     ${[['sinc', 'Sincronizar ahora'], ['clave', 'Cambiar mi contraseña'], ['tema', 'Tema claro / oscuro'], ['carp', 'Cambiar la carpeta de Dropbox'], ['desc', 'Desconectar Dropbox'], ['salir', 'Cerrar sesión']].map(([k, t]) => `<button type="button" class="btn" style="width:100%;margin-bottom:10px" data-k="${k}">${t}</button>`).join('')}`, () => {});
   bg.querySelector('.btn.pri').remove(); bg.querySelector('[data-x]').textContent = 'Cerrar';
   bg.addEventListener('click', async (e) => {
@@ -404,10 +405,51 @@ function pClave() {
 }
 function tema(t) { document.documentElement.dataset.theme = t; LS('tema', t); if (window.HydraAndroid) HydraAndroid.tema(t === 'light'); }
 
+/* ===== Semana en PDF: imprimir o compartir ===== */
+const aDT = (s) => (s ? new Date(s.length > 10 ? s : s + 'T00:00') : null);
+const fmtDT = (s) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}${s.length > 10 ? ' ' + s.slice(11, 16) : ''}` : '');
+/** Buques en una terminal durante un turno, con el mismo criterio que la planificación de la PC */
+function buquesTurno(ter, f, t) {
+  const ini = pd(f); ini.setHours(t === 'D' ? 7 : 19); const fin = new Date(ini.getTime() + 12 * 3600000);
+  return live('servicios').filter((s) => s.terminalId === ter).map((s) => {
+    const ll = aDT(s.eta) || aDT(s.amarre), z = aDT(s.zarpada);
+    if (!ll || !(ll < fin && (!z || z > ini)) || (!s.amarre && ll < ini)) return '';
+    return s.buque + (s.posta ? ' · ' + s.posta : '') + (ll >= ini ? ` ${s.eta ? 'ETA' : 'Amarre'} ${pad(ll.getHours())}:${pad(ll.getMinutes())}` : '');
+  }).filter(Boolean);
+}
+function datosSemana(desde) {
+  const cols = terms().flatMap((t) => Array.from({ length: t.puestos || 1 }, (_, i) => ({ t, s: i + 1 })));
+  const ds = Array.from({ length: 7 }, (_, i) => addD(desde, i)), hasta = ds[6];
+  const filas = ds.flatMap((f) => ['D', 'N'].map((turno) => ({ dia: turno === 'D' ? `${DIAS[pd(f).getDay()]} ${fmtDT(f)}` : '', turno,
+    celdas: cols.map((c) => { const g = guardia(f, turno, c.t.id, c.s), o = g && byId('opips', g.opipId); return { t: o ? opShort(o) + (Number(g.horas) !== 12 ? ` (${num(g.horas)}h)` : '') : '', b: c.s === 1 ? buquesTurno(c.t.id, f, turno) : [] }; }) })));
+  const bq = live('servicios').filter((s) => { const a = (s.eta || s.amarre || '').slice(0, 10); return a && a <= hasta && (s.zarpada || '9999').slice(0, 10) >= desde; }).sort((a, b) => String(a.eta || a.amarre).localeCompare(String(b.eta || b.amarre)));
+  return { titulo: 'Planificación semanal de guardias OPIP', rango: `${fmtD(desde)} al ${fmtD(hasta)}`, pie: `HYDRA OPIP · ${SESION.nombre} · ${new Date().toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}`,
+    cols: cols.map((c) => c.t.codigo + (c.s > 1 ? ' aux.' : '')), filas,
+    buques: { cab: ['Terminal', 'Buque', 'Posta / sitio', 'Llegada', 'Zarpada'], filas: bq.map((s) => [terName(s.terminalId), s.buque, s.posta || '', s.amarre ? 'Amarre ' + fmtDT(s.amarre) : 'ETA ' + fmtDT(s.eta), fmtDT(s.zarpada) || '-']) } };
+}
+function pSemana() {
+  const f = S.dia || hoyIso(), lunes = addD(f, -((pd(f).getDay() + 6) % 7)), and = !!window.HydraAndroid;
+  const salida = (desde, imprimir) => {
+    if (!desde) return 'Elegí desde qué día.';
+    if ((D.desde && desde < D.desde) || (D.hasta && addD(desde, 6) > D.hasta)) return `En el celular hay guardias del ${fmtD(D.desde)} al ${fmtD(D.hasta)}. Para esa semana usá la PC.`;
+    const d = datosSemana(desde), u = pdfSemana(d), nombre = `Guardias semana ${d.rango.replace(/\//g, '-')}.pdf`;
+    if (and) { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); HydraAndroid.pdf(nombre, btoa(s), imprimir); return ''; }
+    const a = new File([u], nombre, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [a] })) navigator.share({ files: [a] }).catch((e) => { if (e.name !== 'AbortError') toast('No se pudo abrir el menú para compartir'); });
+    else { const l = document.createElement('a'); l.href = URL.createObjectURL(a); l.download = nombre; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 60000); }
+    return '';
+  };
+  const bg = sheet('Imprimir la semana', `<label class="f">Desde<input type="date" name="desde" required value="${lunes}"></label><p class="small muted" style="margin:0 0 14px">Siete días, hasta el <b data-h></b>. Arma un PDF apaisado con todas las terminales, día y noche.${and ? '' : ' Se abre el menú del teléfono: elegí Imprimir, WhatsApp o Guardar.'}</p>`, (fd) => salida(fd.desde, false), and ? '<button type="button" class="btn" data-imp>Imprimir</button>' : '');
+  const i = bg.querySelector('[name=desde]'), h = () => { bg.querySelector('[data-h]').textContent = i.value ? fmtD(addD(i.value, 6)) : '—'; }; i.oninput = h; h();
+  bg.querySelector('.btn.pri').textContent = and ? 'Compartir' : 'Imprimir o compartir';
+  const b = bg.querySelector('[data-imp]'); if (b) b.onclick = () => { const e = salida(i.value, true); if (e) bg.querySelector('.err').innerHTML = `<div class="alert">${esc(e)}</div>`; else bg.remove(); };
+}
+
 /* ===== Arranque ===== */
 document.addEventListener('click', (e) => {
   if (e.target.closest('#aj')) pAjustes();
   if (e.target.closest('#pdf')) $('#pdf-f').click();
+  if (e.target.closest('#sem-imp')) pSemana();
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'pdf-f') { const l = [...e.target.files]; e.target.value = ''; elegidos(l); } });
 let visto = Date.now();
