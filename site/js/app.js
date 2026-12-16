@@ -73,9 +73,10 @@ const guardia = (f, t, ter, s) => live('guardias').find((g) => g.id === gid(f, t
 function slotsDia(f, turno, editable) {
   return terms().flatMap((t) => Array.from({ length: t.puestos || 1 }, (_, i) => {
     const g = guardia(f, turno, t.id, i + 1); const o = g && byId('opips', g.opipId);
-    if (!editable && !o) return '';
+    const id = gid(f, turno, t.id, i + 1), falta = !o && PTC.get(id), rg = o && RGL.get(id);
+    if (!editable && !o && !falta) return '';
     const sub = (t.puestos || 1) > 1 ? (i ? ' aux.' : '') : '';
-    return `<div class="row ${editable ? 'tap' : ''}" data-slot="${esc(f)}|${turno}|${esc(t.id)}|${i + 1}"><span class="ter">${esc(t.codigo)}${sub}</span><span class="who">${o ? esc(opShort(o)) : '<span class="empty-slot">sin asignar</span>'}</span>${g && o ? `<span class="h">${num(g.horas)} h</span>` : ''}</div>`;
+    return `<div class="row ${editable ? 'tap' : ''}" data-slot="${esc(f)}|${turno}|${esc(t.id)}|${i + 1}"><span class="ter">${esc(t.codigo)}${sub}</span><span class="who">${o ? esc(opShort(o)) : (falta ? `<span class="cub">⚓ cubrir</span><br><small class="muted">${esc(falta)}</small>` : '<span class="empty-slot">sin asignar</span>')}${rg ? `<br><small class="rgl">⛔ ${esc(rg.map((x) => x.txt).join(' · '))}</small>` : ''}</span>${g && o ? `<span class="h">${num(g.horas)} h</span>` : ''}</div>`;
   })).join('') || '<p class="muted small">Sin guardias cargadas</p>';
 }
 function vHoy() {
@@ -91,6 +92,7 @@ function vHoy() {
     <div class="turno">☾ Noche 19–07${h >= 19 || h < 7 ? ' · en curso' : ''}</div>${slotsDia(f, 'N', false)}
     <div style="margin-top:10px"><button class="btn sm" data-go="semana">Editar en Semana</button></div></div>
   ${al.length ? `<div class="card"><h2><span>🔔 Alertas del personal · 7 días</span></h2>${al.map((a) => `<div class="row"><span class="ter">${fmtD(a.fecha)}<br><small class="muted">${a.horaDesde ? esc(a.horaDesde.replace(':', '')) + (a.horaHasta ? '–' + esc(a.horaHasta.replace(':', '')) : '') : 'todo el día'}</small></span><span class="who">${esc(opShort(byId('opips', a.opipId)))}<br><small class="muted">${esc(a.tipo)}${a.terminalId ? ' ' + esc(terName(a.terminalId)) : a.lugar ? ' · ' + esc(a.lugar) : ''}${a.obs ? ' · ' + esc(a.obs) : ''}</small></span></div>`).join('')}</div>` : ''}
+  ${cardPuerto()}
   <div class="card"><h2><span>Buques amarrados</span></h2>${amarr.map((s) => `<div class="row"><span class="ter">${esc(terName(s.terminalId))}</span><span class="who">${esc(s.buque)}</span><span class="h">desde ${fmtD(s.amarre)}</span></div>`).join('') || '<p class="muted small">Ninguno cargado</p>'}</div>`;
 }
 function vSemana() {
@@ -122,6 +124,7 @@ function render() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === S.tab));
   if (D) { const p = periodoDe(S.dia || hoyIso()); $('#per').textContent = `${fmtD(p.desde).slice(0, 5)} al ${fmtD(p.hasta).slice(0, 5)}`; }
   if (!D || !SESION) return;
+  recalcular();
   $('#main').innerHTML = VIEWS[S.tab]();
   if (S.tab === 'semana' && D) { const on = $('#days .on'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' }); }
 }
@@ -160,7 +163,7 @@ function editSv(s) {
 document.addEventListener('click', (e) => {
   const t = e.target.closest('#tabs button, [data-go]'); if (t) { S.tab = t.dataset.t || t.dataset.go; render(); window.scrollTo(0, 0); return; }
   const d = e.target.closest('[data-dia]'); if (d) { S.dia = d.dataset.dia; render(); return; }
-  const sl = e.target.closest('.row.tap[data-slot]'); if (sl) { editSlot(sl.dataset.slot); return; }
+  const sl = e.target.closest('.row.tap[data-slot]'); if (sl) { editSlot(sl.dataset.slot); avisoRegla(sl.dataset.slot); return; }
   const lc = e.target.closest('[data-lic]'); if (lc) { editLic(byId('licencias', lc.dataset.lic)); return; }
   const sv = e.target.closest('[data-sv]'); if (sv) { editSv(byId('servicios', sv.dataset.sv)); return; }
   if (e.target.closest('#lic-new')) { editLic(null); return; }
@@ -367,12 +370,13 @@ async function entrar(u) {
   if (D) { document.body.classList.remove('fuera'); S.tab = 'hoy'; render(); } else fuera('<p class="muted">Trayendo los datos…</p>');
   await sincronizar();
   if (D && SESION) { document.body.classList.remove('fuera'); render(); }
+  traerPuerto();
 }
 function salir() { SESION = null; D = null; PC.S.db = null; S.q = S.qv = ''; S.dia = null; empezar(); }
 
 function pAjustes() {
   const n = pendientes();
-  const bg = sheet('Ajustes', `<p style="margin:0 0 4px"><b>${esc(SESION.nombre)}</b> · ${SESION.rol === 'admin' ? 'administrador' : 'usuario'}</p><p class="small muted" style="margin:0 0 14px">Carpeta: ${esc(CFG.carpeta)}<br>Este teléfono: ${esc(CFG.equipo)}<br>${n ? `${n} cambio(s) esperan que una PC los incorpore` : 'Sin cambios pendientes'}<br>Versión ${'1.1.0'}</p>
+  const bg = sheet('Ajustes', `<p style="margin:0 0 4px"><b>${esc(SESION.nombre)}</b> · ${SESION.rol === 'admin' ? 'administrador' : 'usuario'}</p><p class="small muted" style="margin:0 0 14px">Carpeta: ${esc(CFG.carpeta)}<br>Este teléfono: ${esc(CFG.equipo)}<br>${n ? `${n} cambio(s) esperan que una PC los incorpore` : 'Sin cambios pendientes'}<br>Versión ${'1.2.0'}</p>
     ${[['sinc', 'Sincronizar ahora'], ['clave', 'Cambiar mi contraseña'], ['tema', 'Tema claro / oscuro'], ['carp', 'Cambiar la carpeta de Dropbox'], ['desc', 'Desconectar Dropbox'], ['salir', 'Cerrar sesión']].map(([k, t]) => `<button type="button" class="btn" style="width:100%;margin-bottom:10px" data-k="${k}">${t}</button>`).join('')}`, () => {});
   bg.querySelector('.btn.pri').remove(); bg.querySelector('[data-x]').textContent = 'Cerrar';
   bg.addEventListener('click', async (e) => {
@@ -404,6 +408,69 @@ function pClave() {
   });
 }
 function tema(t) { document.documentElement.dataset.theme = t; LS('tema', t); if (window.HydraAndroid) HydraAndroid.tema(t === 'light'); }
+
+/* ===== Reglas de guardias y situación operativa (los cálculos son los de la PC, en reglas.js) ===== */
+let RGL = new Map(), PTC = new Map(); // id de guardia → reglas que rompe / buque que hay que cubrir
+/** Corre un cálculo de la PC sobre los datos del celular */
+function conD(fn) { const v = PC.S.db; PC.S.db = D; try { return fn(); } finally { PC.S.db = v; } }
+function recalcular() {
+  try {
+    const f = S.tab === 'semana' ? (S.dia || hoyIso()) : hoyIso();
+    conD(() => { RGL = reglasDelPeriodo(f, f); PTC = ptoPorCubrir(); });
+  } catch (e) { RGL = new Map(); PTC = new Map(); }
+}
+/** En la hoja de la guardia: avisa qué regla se rompe mientras se elige el OPIP o las horas */
+function avisoRegla(key) {
+  const bg = [...document.querySelectorAll('.sheet-bg')].pop(), [f, turno, ter, slot] = key.split('|'); if (!bg) return;
+  const p = document.createElement('p'); p.className = 'alert'; p.setAttribute('role', 'status'); p.hidden = true; bg.querySelector('.err').before(p);
+  const ver = () => {
+    const op = bg.querySelector('[name=op]').value, h = Number(bg.querySelector('[name=h]').value || 12);
+    const r = op ? conD(() => reglasDeGuardia({ id: gid(f, turno, ter, slot), fecha: f, turno, terminalId: ter, slot: Number(slot), opipId: op, horas: h })) : [];
+    p.hidden = !r.length; p.textContent = r.length ? `⛔ Rompe ${r.length > 1 ? r.length + ' reglas' : 'una regla'}: ${r.map((x) => x.txt).join(' · ')}. Podés guardarla igual.` : '';
+  };
+  bg.querySelector('[name=op]').addEventListener('change', ver); bg.querySelector('[name=h]').addEventListener('input', ver); ver();
+}
+
+const PUERTO_PDF = 'https://puertobahiablanca.com/vts/movimientos.pdf';
+/** Baja el PDF del puerto. Android lo pide directo; la página del iPhone no puede y se lo pide a Dropbox, que lo deja un momento en "movil". */
+async function bajarPuerto() {
+  if (window.HydraAndroid) { const r = await fetch('/puerto.pdf'); if (!r.ok) throw new Error('No se pudo consultar la página del puerto.'); return r.arrayBuffer(); }
+  const path = `${CFG.carpeta}/movil/puerto_${CFG.equipo}_${Date.now().toString(36)}.pdf`, pausa = (ms) => new Promise((s) => setTimeout(s, ms));
+  try {
+    let r = await DBX.api('files/save_url', { path, url: PUERTO_PDF });
+    for (let i = 0; r['.tag'] !== 'complete'; i++) {
+      if (r['.tag'] === 'failed' || i > 25) throw new Error('No se pudo consultar la página del puerto.');
+      const id = r.async_job_id || r.job; await pausa(1200); r = { ...(await DBX.api('files/save_url/check_job_status', { async_job_id: id })), job: id };
+    }
+    return await (await DBX.llamar('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { 'Dropbox-API-Arg': DBX.arg({ path }) } })).arrayBuffer();
+  } finally { DBX.api('files/delete_v2', { path }).catch(() => {}); }
+}
+async function traerPuerto(aMano) {
+  if (!SESION || PTO.cargando || (!aMano && Date.now() - PTO.hora < 10 * 60000)) return;
+  PTO.cargando = true; PTO.hora = Date.now(); if (aMano) render();
+  try {
+    const l = await ptoLeer(await bajarPuerto()); Object.assign(PTO, l, { error: '' });
+    const antes = LS('puerto'), nuevos = antes ? l.mov.filter((m) => !antes.includes(ptoClave(m))) : [];
+    nuevos.forEach((m) => PTO.nuevos.add(ptoClave(m))); LS('puerto', l.mov.map(ptoClave));
+    const n = D ? conD(() => nuevos.filter((m) => { const t = ptoTerminal(m); return t && t.activo !== false; })) : [];
+    if (n.length) toast(`⚓ ${n[0].buque} ${n[0].mov.toLowerCase()} ${n[0].lugar} ${fmtDT(ptoHora(n[0]))}${n.length > 1 ? ` y ${n.length - 1} más` : ''}`); else if (aMano) toast('Situación operativa actualizada');
+  } catch (e) { PTO.error = e.code ? errTxt(e) : e.message; if (aMano) toast(PTO.error); }
+  PTO.cargando = false; if (SESION && D && !$('.sheet-bg') && !(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))) render();
+}
+function cardPuerto() {
+  const ahora = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const filas = conD(() => (PTO.mov || []).map((m) => {
+    const h = ptoHora(m), t = ptoTerminal(m), nuestra = t && t.activo !== false, tu = ptoTurno(h);
+    const gs = nuestra ? live('guardias').filter((g) => g.opipId && g.fecha === tu.f && g.turno === tu.t && g.terminalId === t.id) : [];
+    const op = !nuestra ? '' : gs.length ? `<br><small class="muted">OPIP: ${gs.map((g) => esc(opShort(byId('opips', g.opipId)))).join(' / ')}</small>` : '<br><small class="rgl">Sin OPIP en ese turno</small>';
+    return `<div class="row"${h < ahora || !nuestra ? ' style="opacity:.65"' : ''}><span class="ter">${fmtDT(h)}</span><span class="who">${esc(m.buque)}${PTO.nuevos.has(ptoClave(m)) ? ' <span class="b warn">Nuevo</span>' : ''}${op}</span><span class="h" style="text-align:right">${/ENTRADA/.test(m.mov) ? '↘ Entra' : /ZARPADA|SALIDA/.test(m.mov) ? '↗ Zarpa' : esc(m.mov)}<br>${esc(m.lugar)}</span></div>`;
+  }));
+  const faltan = [...PTC].map(([id, txt]) => { const m = /^gu_(\d{4}-\d\d-\d\d)_([DN])_(.+)_(\d+)$/.exec(id); return { f: m[1], t: m[2], ter: m[3], s: Number(m[4]), txt }; }).sort((a, b) => (a.f + (a.t === 'N' ? 'N' : 'D')).localeCompare(b.f + (b.t === 'N' ? 'N' : 'D')));
+  return `${faltan.length ? `<div class="card"><h2><span>⚓ Guardias por cubrir (${faltan.length})</span></h2>${faltan.map((x) => `<div class="row tap" data-slot="${esc(x.f)}|${x.t}|${esc(x.ter)}|${x.s}"><span class="ter">${fmtD(x.f).slice(0, 5)}<br><small class="muted">${x.t === 'D' ? '☀ día' : '☾ noche'}</small></span><span class="who">${esc(terName(x.ter))}${x.s > 1 ? ' aux.' : ''}<br><small class="muted">${esc(x.txt)}</small></span></div>`).join('')}</div>` : ''}
+  <div class="card"><h2><span>⚓ Situación operativa</span><button class="btn sm" id="pto" ${PTO.cargando ? 'disabled' : ''}>${PTO.cargando ? 'Actualizando…' : 'Actualizar'}</button></h2>
+    ${PTO.error ? `<p class="small rgl">${esc(PTO.error)}</p>` : ''}${filas.join('') || (PTO.mov ? '<p class="muted small">El puerto no tiene movimientos anunciados</p>' : PTO.error ? '' : '<p class="muted small">Consultando al puerto…</p>')}
+    ${PTO.emitido ? `<p class="small muted" style="margin:8px 0 0">Informe del puerto del ${fmtDT(PTO.emitido)}. Hora de remolques. En gris, los que ya pasaron o no son de nuestras terminales.</p>` : ''}</div>`;
+}
 
 /* ===== Semana en PDF: imprimir o compartir ===== */
 const aDT = (s) => (s ? new Date(s.length > 10 ? s : s + 'T00:00') : null);
@@ -450,6 +517,7 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('#aj')) pAjustes();
   if (e.target.closest('#pdf')) $('#pdf-f').click();
   if (e.target.closest('#sem-imp')) pSemana();
+  if (e.target.closest('#pto')) traerPuerto(true);
 });
 document.addEventListener('change', (e) => { if (e.target.id === 'pdf-f') { const l = [...e.target.files]; e.target.value = ''; elegidos(l); } });
 let visto = Date.now();
@@ -457,9 +525,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') { visto = Date.now(); return; }
   if (!SESION) return;
   if (Date.now() - visto > 30 * 60000) { toast('Pasaron más de 30 minutos. Volvé a ingresar.'); salir(); return; }
-  if (!$('.sheet-bg')) sincronizar();
+  if (!$('.sheet-bg')) { sincronizar(); traerPuerto(); }
 });
-setInterval(() => { if (SESION && document.visibilityState === 'visible' && !$('.sheet-bg')) sincronizar(); }, 180000);
+setInterval(() => { if (SESION && document.visibilityState === 'visible' && !$('.sheet-bg')) { sincronizar(); traerPuerto(); } }, 180000);
 /** Botón Atrás de Android: cierra la hoja, vuelve a Hoy o deja salir */
 window.hydraAtras = () => {
   const h = [...document.querySelectorAll('.sheet-bg')].pop();
