@@ -11,16 +11,22 @@ concurrency:
   group: pages
   cancel-in-progress: true
 jobs:
-  deploy:
+  preparar:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.dep.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
+  publicar:
+    needs: preparar
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.dep.outputs.page_url }}
+    steps:
+      - name: Esperar a que GitHub liste el paquete
+        run: sleep 15
       - id: dep
         uses: actions/deploy-pages@v4
