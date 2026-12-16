@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HYDRA OPIP">
+<meta name="theme-color" content="#06182b">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>HYDRA OPIP</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<style>
+/* VOICE: herramienta de trabajo de guardia, directa, sin adornos.
+   IDEA: la planilla de cobertura del SOPIP llevada al bolsillo: turno día / noche por terminal.
+   PICTURE: la lista de turnos de hoy, grande, arriba de todo.
+   COLOUR and TYPE: abismo #06182b / #0b2540, acento naranja señal #ff5a1f; Archivo condensada + IBM Plex Sans (igual que Hydra LMO).
+   LAYOUT: una columna, barra de pestañas fija abajo, hojas inferiores para editar. */
+@font-face{font-family:"IBM Plex Sans";font-weight:400;src:url(ibm-plex-sans-latin-400-normal.woff2)}@font-face{font-family:"IBM Plex Sans";font-weight:500 600;src:url(ibm-plex-sans-latin-600-normal.woff2)}@font-face{font-family:Archivo;font-weight:600 800;src:url(archivo-latin-800-normal.woff2)}
+:root{color-scheme:dark;--bg:#06182b;--card:#0b2540;--line:#17385e;--ink:#e9f1f7;--mist:#9db3c7;--sig:#ff5a1f;--ok:#3ddc97;--warn:#f5b83d;--bad:#ff6b6b;--lic:#9b8afb;--cel:#5ec8f2;--vio:#b77cf7}
+:root[data-theme=light]{color-scheme:light;--bg:#eef3f8;--card:#ffffff;--line:#d6e0ea;--ink:#0b2540;--mist:#4d6680;--sig:#ff5a1f;--ok:#0a8a4a;--warn:#a86b00;--bad:#c62828;--lic:#9b8afb;--cel:#0a7fae;--vio:#7a3fc4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom));-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+h1,h2,h3,.dsp{font-family:Archivo,"Arial Narrow",sans-serif;font-stretch:80%;text-transform:uppercase;margin:0;letter-spacing:.01em}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 16px 10px;display:flex;align-items:center;gap:10px}
+header img{width:34px;height:34px;border-radius:8px}
+header .t{flex:1}header h1{font-size:20px;line-height:1}header small{color:var(--mist);font-size:13px;display:block}
+.st{font-size:13px;color:var(--mist);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.st i{width:9px;height:9px;border-radius:50%;background:var(--mist);display:inline-block}.st.ok i{background:var(--ok)}.st.bad i{background:var(--bad)}.st.busy i{background:var(--sig)}
+main{padding:14px 14px 0;max-width:760px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h2{font-size:18px;margin-bottom:8px;display:flex;align-items:center;gap:8px}.card h2 span{flex:1}
+.muted{color:var(--mist)}.small{font-size:13px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:12px;background:var(--card)}
+.kpis div{padding:10px 12px;border-right:1px solid var(--line)}.kpis div:last-child{border:0}
+.kpis b{display:block;font:800 26px/1.1 Archivo,sans-serif;font-stretch:80%}.kpis small{color:var(--mist);font-size:13px}
+.kpis .bad b{color:var(--bad)}
+.row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.row .ter{width:92px;font-weight:600;font-size:14px}.row .who{flex:1;font-weight:600}.row .h{color:var(--mist);font-size:14px;white-space:nowrap}
+.row.tap{cursor:pointer;min-height:48px}.row.tap:active{background:color-mix(in srgb,var(--sig) 10%,transparent)}
+.empty-slot{color:var(--mist);font-weight:400;font-style:italic}
+.turno{display:inline-flex;align-items:center;gap:6px;font:700 15px Archivo,sans-serif;font-stretch:85%;text-transform:uppercase;color:var(--mist);margin:12px 0 2px}
+.days{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding:2px 2px 10px;margin:0 -2px}
+.days button{flex:none;scroll-snap-align:start;width:58px;height:64px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.1}
+.days button small{font-size:13px;color:var(--mist);text-transform:capitalize}.days button b{font:800 22px Archivo,sans-serif}
+.days button.on{background:var(--sig);border-color:var(--sig);color:#fff}.days button.on small{color:#fff}.days button.hoy{outline:2px solid var(--sig);outline-offset:-2px}
+.hb{display:grid;grid-template-columns:110px minmax(0,1fr) 48px;align-items:center;gap:8px;padding:7px 0;font-size:14px;cursor:pointer}
+.hb .bar{height:10px;border-radius:6px;background:var(--line);display:flex;overflow:hidden;gap:2px}
+.hb .bar i{display:block;height:100%;background:#338ced;border-radius:6px}.hb .bar i.n-vio{background:var(--vio)}.hb .bar i.n-ok{background:var(--ok)}.hb .bar i.n-cel{background:var(--cel)}.hb .bar i.n-warn{background:var(--warn)}.hb .bar i.n-bad{background:var(--bad)}.hb .bar i.l{background:repeating-linear-gradient(135deg,var(--lic) 0 3px,transparent 3px 6px)}
+.hb .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.b{display:inline-block;padding:2px 9px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap}
+.b.bad{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}.b.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}.b.ok{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}.b.m{background:var(--line);color:var(--mist)}
+.cert{padding:10px 0;border-bottom:1px solid var(--line)}.cert:last-child{border:0}.cert b{display:block}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:6;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs button{background:none;border:0;color:var(--mist);font:600 12px "IBM Plex Sans",sans-serif;padding:9px 2px 10px;display:flex;flex-direction:column;align-items:center;gap:3px;min-height:58px}
+nav.tabs button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8}
+nav.tabs button.on{color:var(--sig)}
+.btn{min-height:44px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 15px "IBM Plex Sans",sans-serif;padding:0 18px;cursor:pointer}
+.btn.pri{background:var(--sig);border-color:var(--sig);color:#fff}.btn.sm{min-height:36px;font-size:14px;padding:0 14px}
+.btn:focus-visible,select:focus-visible,input:focus-visible,nav.tabs button:focus-visible{outline:2px solid var(--sig);outline-offset:2px}
+input,select,textarea{width:100%;font:16px "IBM Plex Sans",sans-serif;min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px}
+label.f{display:block;margin-bottom:12px;font-size:14px;color:var(--mist)}label.f>input,label.f>select,label.f>textarea{margin-top:4px;color:var(--ink)}
+.sheet-bg{position:fixed;inset:0;background:rgb(0 0 0/.5);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--card);width:100%;max-width:640px;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:88vh;overflow:auto;animation:up .18s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}@media(prefers-reduced-motion:reduce){.sheet{animation:none}}
+.sheet h3{font-size:20px;margin-bottom:12px}.sheet .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}.sheet .acts .sp{flex:1}
+.alert{border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px;background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:99px;font-size:14px;z-index:30;max-width:90vw}
+.setup{text-align:center;padding:30px 10px}.setup img{width:72px;border-radius:16px}.setup h2{font-size:26px;margin:12px 0 6px}
+.search{margin-bottom:10px}
+header h1,header small{white-space:nowrap}header .t{flex:1 0 auto}.st{overflow:hidden;min-width:0}.st span{overflow:hidden;text-overflow:ellipsis}
+.ico{flex:none;background:none;border:0;color:var(--mist);width:44px;height:44px;margin:-6px -10px -6px -2px;display:grid;place-items:center}.ico svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8}
+body.fuera nav.tabs,body.fuera .ico{display:none}
+.form{max-width:420px;margin:0 auto;text-align:left}.form .btn{width:100%}.form p{font-size:15px}.lnk{background:none;border:0;color:var(--sig);font:600 15px "IBM Plex Sans",sans-serif;min-height:44px;width:100%}
+.cc{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}.cc h4{margin:0 0 2px;font-size:14px;overflow-wrap:anywhere;font-weight:600}.cc .b{white-space:normal;margin-top:8px}.cc label.f{margin:8px 0 0}
+.info{border-left:3px solid var(--warn);padding:4px 0 4px 10px;margin:0 0 10px;font-size:14px}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><img alt="" src="icon.png"><div class="t"><h1>HYDRA OPIP</h1><small id="per">Guardias · móvil</small></div><div class="st" id="st"><i></i><span></span></div><button class="ico" id="aj" aria-label="Ajustes"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.5 3.5-7 8-7s8 2.5 8 7"/></svg></button></header>
+<main id="main"><div class="setup"><p class="muted">Cargando…</p></div></main>
+<nav class="tabs" id="tabs">
+  <button data-t="hoy"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Hoy</button>
+  <button data-t="semana"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Semana</button>
+  <button data-t="horas"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Horas</button>
+  <button data-t="venc"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg>Vencim.</button>
+  <button data-t="buques"><svg viewBox="0 0 24 24"><path d="M3 15l2 5h14l2-5H3zM6 15V9h12v6M12 3v6"/></svg>Buques</button>
+</nav>
+<script src="js/hcrypto.js"></script>
+<script src="js/core.js"></script>
+<script src="js/certpdf.js"></script>
+<script src="js/view-certcarga.js"></script>
+<script src="js/puente.js"></script>
+<script src="js/datos.js"></script>
+<script src="js/app.js"></script>
+<script src="js/web.js"></script>
+</body>
+</html>
